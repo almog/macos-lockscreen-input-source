@@ -2,7 +2,7 @@
 set -euo pipefail
 
 readonly LABEL="local.lockscreen-input-watcher"
-source_id="com.apple.keylayout.Dvorak"
+source_id=""
 
 die() {
   print -u2 -- "error: $*"
@@ -12,12 +12,9 @@ die() {
 usage() {
   cat <<'EOF'
 Usage:
-  ./install-lockscreen-input-watcher.sh [--source INPUT_SOURCE_ID]
+  ./install-lockscreen-input-watcher.sh --source INPUT_SOURCE_ID
 
-Default source:
-  com.apple.keylayout.Dvorak
-
-Use ./lockscreen-input-watcher --list-sources to list available IDs.
+Use ./lockscreen-input-watcher --list-sources to list available source IDs.
 EOF
 }
 
@@ -51,6 +48,12 @@ uid="$(/usr/bin/id -u)"
 if [[ ! -x "$binary" || "$swift_file" -nt "$binary" ]]; then
   /bin/mkdir -p "$repo_dir/.module-cache"
   /usr/bin/swiftc -module-cache-path "$repo_dir/.module-cache" "$swift_file" -o "$binary"
+fi
+
+if [[ -z "$source_id" ]]; then
+  print -u2 -- "Available input sources:"
+  "$binary" --list-sources >&2 || true
+  die "choose one and rerun with --source INPUT_SOURCE_ID"
 fi
 
 "$binary" --source "$source_id" --once >/dev/null

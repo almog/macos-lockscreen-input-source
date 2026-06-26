@@ -1,9 +1,11 @@
 import Carbon
+import Darwin
 import Foundation
 
 enum WatcherError: Error, CustomStringConvertible {
     case inputSourceNotFound(String)
     case missingValue(String)
+    case missingSource
     case invalidArgument(String)
 
     var description: String {
@@ -12,6 +14,8 @@ enum WatcherError: Error, CustomStringConvertible {
             return "input source not found: \(query)"
         case .missingValue(let option):
             return "\(option) requires a value"
+        case .missingSource:
+            return "--source is required unless --list-sources is used"
         case .invalidArgument(let argument):
             return "unknown argument: \(argument)"
         }
@@ -22,6 +26,34 @@ struct InputSource {
     let tis: TISInputSource
     let id: String
     let name: String
+}
+
+func withStderrSuppressed<T>(_ work: () -> T) -> T {
+    fflush(stderr)
+
+    let originalStderr = dup(STDERR_FILENO)
+    let devNull = open("/dev/null", O_WRONLY)
+
+    guard originalStderr >= 0, devNull >= 0 else {
+        if originalStderr >= 0 {
+            close(originalStderr)
+        }
+        if devNull >= 0 {
+            close(devNull)
+        }
+        return work()
+    }
+
+    dup2(devNull, STDERR_FILENO)
+    close(devNull)
+
+    let result = work()
+
+    fflush(stderr)
+    dup2(originalStderr, STDERR_FILENO)
+    close(originalStderr)
+
+    return result
 }
 
 final class LockInputWatcher {
@@ -93,20 +125,22 @@ func propertyString(_ source: TISInputSource, _ key: CFString) -> String? {
 }
 
 func allKeyboardInputSources() -> [InputSource] {
-    let properties = [
-        kTISPropertyInputSourceCategory: kTISCategoryKeyboardInputSource
-    ] as CFDictionary
+    withStderrSuppressed {
+        let properties = [
+            kTISPropertyInputSourceCategory: kTISCategoryKeyboardInputSource
+        ] as CFDictionary
 
-    guard let list = TISCreateInputSourceList(properties, false)?.takeRetainedValue() as? [TISInputSource] else {
-        return []
-    }
-
-    return list.compactMap { source in
-        guard let id = propertyString(source, kTISPropertyInputSourceID),
-              let name = propertyString(source, kTISPropertyLocalizedName) else {
-            return nil
+        guard let list = TISCreateInputSourceList(properties, false)?.takeRetainedValue() as? [TISInputSource] else {
+            return []
         }
-        return InputSource(tis: source, id: id, name: name)
+
+        return list.compactMap { source in
+            guard let id = propertyString(source, kTISPropertyInputSourceID),
+                  let name = propertyString(source, kTISPropertyLocalizedName) else {
+                return nil
+            }
+            return InputSource(tis: source, id: id, name: name)
+        }
     }
 }
 
@@ -133,7 +167,9 @@ func findInputSource(query: String) throws -> InputSource {
 
 @discardableResult
 func selectInputSource(_ source: InputSource) -> Bool {
-    let status = TISSelectInputSource(source.tis)
+    let status = withStderrSuppressed {
+        TISSelectInputSource(source.tis)
+    }
     if status != noErr {
         fputs("failed to select \(source.name): OSStatus \(status)\n", stderr)
         return false
@@ -154,14 +190,12 @@ func usage() {
       lockscreen-input-watcher --list-sources
 
     SOURCE may be an input-source ID, exact localized name, or substring.
-    Examples:
-      lockscreen-input-watcher --source com.apple.keylayout.Dvorak --once
-      lockscreen-input-watcher --source Dvorak
+    Use --list-sources to see installed source IDs.
     """)
 }
 
 func main() throws {
-    var sourceQuery = "com.apple.keylayout.Dvorak"
+    var sourceQuery: String?
     var once = false
     var verbose = false
 
@@ -191,6 +225,10 @@ func main() throws {
         default:
             throw WatcherError.invalidArgument(argument)
         }
+    }
+
+    guard let sourceQuery = sourceQuery, !sourceQuery.isEmpty else {
+        throw WatcherError.missingSource
     }
 
     let source = try findInputSource(query: sourceQuery)

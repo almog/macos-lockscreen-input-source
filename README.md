@@ -1,32 +1,45 @@
-# English Lock Screen Input Source
+# Lock Screen Input Source Watcher
 
-Keeps the macOS locked-session password field on an English keyboard layout
-while leaving Hebrew available after unlock.
+Keeps the macOS locked-session password field on a chosen keyboard input source.
 
-The working fix is a small user-session watcher. It listens for macOS
-lock/screensaver notifications and switches the current input source to Dvorak
-when the screen locks.
+This is useful when you normally use multiple input sources, but want the lock
+screen to switch back to one specific source before you type your password.
 
-## Current Setup
+## How It Works
 
-The installed LaunchAgent runs the compiled watcher from this directory:
+`lockscreen-input-watcher` runs in your user GUI session. It listens for macOS
+lock/screensaver notifications and selects the configured input source when the
+screen locks.
 
-```text
-lockscreen-input-watcher --source com.apple.keylayout.Dvorak
-```
+It does not remove or disable any input sources. Your other languages and
+layouts remain available after unlock.
 
-It runs in the user GUI session as:
+## Choose An Input Source
 
-```text
-local.lockscreen-input-watcher
-```
-
-Hebrew remains enabled in the normal unlocked session.
-
-## Install Or Reinstall
+List installed input sources:
 
 ```sh
-./install-lockscreen-input-watcher.sh
+./lockscreen-input-watcher --list-sources
+```
+
+Example output:
+
+```text
+Source Name    input.source.identifier
+Another Source another.input.source.identifier
+```
+
+Install using the source ID from the second column:
+
+```sh
+./install-lockscreen-input-watcher.sh --source INPUT_SOURCE_ID
+```
+
+For the example list above, to use `Another Source`, the source ID is
+`another.input.source.identifier`, so the install command would be:
+
+```sh
+./install-lockscreen-input-watcher.sh --source another.input.source.identifier
 ```
 
 The installer:
@@ -36,31 +49,12 @@ The installer:
 - writes `~/Library/LaunchAgents/local.lockscreen-input-watcher.plist`
 - starts or restarts the LaunchAgent
 
-Default source:
-
-```text
-com.apple.keylayout.Dvorak
-```
-
-To use a different source:
-
-```sh
-./lockscreen-input-watcher --list-sources
-./install-lockscreen-input-watcher.sh --source INPUT_SOURCE_ID
-```
-
 ## Manual Testing
-
-List available input sources:
-
-```sh
-./lockscreen-input-watcher --list-sources
-```
 
 Switch once and exit:
 
 ```sh
-./lockscreen-input-watcher --source com.apple.keylayout.Dvorak --once
+./lockscreen-input-watcher --source INPUT_SOURCE_ID --once
 ```
 
 `--once` is only for setup validation or manual testing. It selects the
